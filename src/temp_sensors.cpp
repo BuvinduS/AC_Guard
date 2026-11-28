@@ -3,22 +3,31 @@
 #include <Arduino.h>
 #include <DallasTemperature.h>
 #include <OneWire.h>
-#include <string.h>
 
 #include "config.h"
 
 namespace temps {
 namespace {
 
-OneWire oneWire(config::ONE_WIRE_PIN);
-DallasTemperature bus(&oneWire);
+// One 1-Wire bus per sensor: the pin identifies the sensor, no ROM
+// addresses need to be configured.
+struct Channel {
+  const char* name;
+  uint8_t pin;
+  OneWire wire;
+  DallasTemperature bus;
+  DeviceAddress addr;
+  bool present = false;
+  uint8_t failCount = 0;
+  TempReading reading;
 
-const char* const NAMES[COUNT] = {"flow", "room"};
+  Channel(const char* n, uint8_t p) : name(n), pin(p), wire(p), bus(&wire) {}
+};
 
-DeviceAddress addr[COUNT];
-bool assigned[COUNT] = {false, false};
-uint8_t failCount[COUNT] = {0, 0};
-TempReading readings[COUNT];
+Channel channels[COUNT] = {
+    Channel("flow", config::FLOW_SENSOR_PIN),
+    Channel("room", config::ROOM_SENSOR_PIN),
+};
 
 enum class Phase : uint8_t { IDLE, CONVERTING };
 Phase phase = Phase::IDLE;
@@ -26,91 +35,63 @@ uint32_t lastSampleMs = 0;
 uint32_t convStartMs = 0;
 uint32_t convTimeMs = 750;
 
-bool isZero(const uint8_t* a) {
-  for (uint8_t i = 0; i < 8; i++)
-    if (a[i]) return false;
-  return true;
-}
+// Scan one bus and take the first (normally only) sensor on it.
+void detect(Channel& ch) {
+  ch.bus.begin();
+  ch.bus.setWaitForConversion(false);  // never block loop()
+  const uint8_t found = ch.bus.getDeviceCount();
+  ch.present = found > 0 && ch.bus.getAddress(ch.addr, 0);
 
-void printAddr(const uint8_t* a) {
-  for (uint8_t i = 0; i < 8; i++) LOG("0x%02X%s", a[i], i < 7 ? ", " : "");
-}
-
-// Resolve which physical sensor is flow and which is room.
-void assignSensors() {
-  bus.begin();  // (re)scans the bus
-  const uint8_t found = bus.getDeviceCount();
-  LOG("[TEMP] %u DS18B20 sensor(s) on GPIO %d\n", found,
-      config::ONE_WIRE_PIN);
-
-  DeviceAddress tmp;
-  for (uint8_t i = 0; i < found; i++) {
-    if (bus.getAddress(tmp, i)) {
-      LOG("[TEMP]   #%u: {", i);
-      printAddr(tmp);
-      LOG("}\n");
-    }
-  }
-
-  const uint8_t* cfg[COUNT] = {config::FLOW_SENSOR_ADDR,
-                               config::ROOM_SENSOR_ADDR};
-  uint8_t nextIndex = 0;
-  for (uint8_t s = 0; s < COUNT; s++) {
-    if (!isZero(cfg[s])) {
-      memcpy(addr[s], cfg[s], 8);
-      assigned[s] = bus.isConnected(addr[s]);
-    } else {
-      // Auto-assign by discovery order (not stable if a probe is replaced).
-      assigned[s] = bus.getAddress(addr[s], nextIndex++);
-    }
-    if (assigned[s]) {
-      bus.setResolution(addr[s], config::TEMP_RESOLUTION_BITS);
-    } else {
-      LOG("[TEMP] WARNING: %s sensor not found\n", NAMES[s]);
-    }
-  }
-
-  if (isZero(config::FLOW_SENSOR_ADDR) && found >= 2) {
-    LOG("[TEMP] auto-assigned flow=#0, room=#1. Pin them in config.h.\n");
-  }
-
-  convTimeMs = bus.millisToWaitForConversion(config::TEMP_RESOLUTION_BITS);
-}
-
-void markFail(Sensor s) {
-  if (failCount[s] < 255) failCount[s]++;
-  if (failCount[s] >= config::TEMP_MAX_CONSECUTIVE_FAILS &&
-      readings[s].valid) {
-    readings[s].valid = false;
-    readings[s].c10 = TEMP_INVALID_C10;
-    LOG("[TEMP] %s sensor lost\n", NAMES[s]);
-  }
-}
-
-void readSensor(Sensor s) {
-  if (!assigned[s]) {
-    markFail(s);
+  if (!ch.present) {
+    LOG("[TEMP] WARNING: %s sensor not found on GPIO %u\n", ch.name, ch.pin);
     return;
   }
-  const float c = bus.getTempC(addr[s]);
+  ch.bus.setResolution(ch.addr, config::TEMP_RESOLUTION_BITS);
+  LOG("[TEMP] %s sensor on GPIO %u\n", ch.name, ch.pin);
+  if (found > 1) {
+    LOG("[TEMP] WARNING: %u devices on GPIO %u, using the first\n", found,
+        ch.pin);
+  }
+}
+
+void markFail(Channel& ch) {
+  if (ch.failCount < 255) ch.failCount++;
+  if (ch.failCount >= config::TEMP_MAX_CONSECUTIVE_FAILS) {
+    // Rescan this bus on the next cycle (probe unplugged or replaced).
+    ch.present = false;
+    if (ch.reading.valid) {
+      ch.reading.valid = false;
+      ch.reading.c10 = TEMP_INVALID_C10;
+      LOG("[TEMP] %s sensor lost\n", ch.name);
+    }
+  }
+}
+
+void readSensor(Channel& ch) {
+  if (!ch.present) {
+    markFail(ch);
+    return;
+  }
+  const float c = ch.bus.getTempC(ch.addr);
   // -127 = disconnected; 85.0 = power-on reset value (conversion not done).
   if (c == DEVICE_DISCONNECTED_C || c == 85.0f ||
       c < config::TEMP_VALID_MIN_C || c > config::TEMP_VALID_MAX_C) {
-    markFail(s);
+    markFail(ch);
     return;
   }
-  failCount[s] = 0;
-  readings[s].valid = true;
-  readings[s].c = c;
-  readings[s].c10 = static_cast<int16_t>(lroundf(c * 10.0f));
-  readings[s].readMs = millis();
+  ch.failCount = 0;
+  ch.reading.valid = true;
+  ch.reading.c = c;
+  ch.reading.c10 = static_cast<int16_t>(lroundf(c * 10.0f));
+  ch.reading.readMs = millis();
 }
 
 }  // namespace
 
 void begin() {
-  assignSensors();
-  bus.setWaitForConversion(false);  // never block loop()
+  for (Channel& ch : channels) detect(ch);
+  convTimeMs =
+      channels[FLOW].bus.millisToWaitForConversion(config::TEMP_RESOLUTION_BITS);
   // Start the first sample right away.
   lastSampleMs = millis() - config::TEMP_SAMPLE_INTERVAL_MS;
 }
@@ -121,12 +102,10 @@ bool update() {
   if (phase == Phase::IDLE) {
     if (now - lastSampleMs < config::TEMP_SAMPLE_INTERVAL_MS) return false;
     lastSampleMs = now;
-    // A sensor dropped out: rescan so a reconnected probe is picked up.
-    if (!assigned[FLOW] || !assigned[ROOM]) {
-      assignSensors();
-      bus.setWaitForConversion(false);
+    for (Channel& ch : channels) {
+      if (!ch.present) detect(ch);
+      if (ch.present) ch.bus.requestTemperatures();  // both convert in parallel
     }
-    bus.requestTemperatures();  // both sensors convert in parallel
     convStartMs = now;
     phase = Phase::CONVERTING;
     return false;
@@ -135,18 +114,10 @@ bool update() {
   // CONVERTING
   if (now - convStartMs < convTimeMs) return false;
   phase = Phase::IDLE;
-  readSensor(FLOW);
-  readSensor(ROOM);
-
-  LOG("[TEMP] flow=");
-  if (readings[FLOW].valid) LOG("%.2f C", readings[FLOW].c);
-  else LOG("--");
-  LOG("  room=");
-  if (readings[ROOM].valid) LOG("%.2f C\n", readings[ROOM].c);
-  else LOG("--\n");
+  for (Channel& ch : channels) readSensor(ch);
   return true;
 }
 
-const TempReading& reading(Sensor s) { return readings[s]; }
+const TempReading& reading(Sensor s) { return channels[s].reading; }
 
 }  // namespace temps

@@ -30,25 +30,21 @@ namespace config {
 constexpr uint8_t  IR_RECEIVE_PIN   = 4;
 constexpr uint16_t IR_BUFFER_SIZE   = 1024;
 constexpr uint8_t  IR_TIMEOUT_MS    = 50;
-constexpr uint8_t  IR_TOLERANCE_PCT = 35;
 
 // ---------------------------------------------------------------------------
-// Temperature sensors: 2x DS18B20 on one 1-Wire bus
-// Needs a 4.7 kOhm pull-up from DATA to 3.3 V.
+// Temperature sensors: 2x DS18B20, one per pin (the pin decides which is
+// flow and which is room, so a probe can be replaced without reconfiguring).
+// Each data pin needs its own 4.7 kOhm pull-up to 3.3 V.
 // ---------------------------------------------------------------------------
-constexpr uint8_t ONE_WIRE_PIN = 5;
+constexpr uint8_t FLOW_SENSOR_PIN = 5;
+constexpr uint8_t ROOM_SENSOR_PIN = 6;
 
 // 9..12 bits. 12 bit = 0.0625 C steps, 750 ms conversion; 11 bit = 375 ms.
 constexpr uint8_t TEMP_RESOLUTION_BITS = 12;
 
 // How often both sensors are read.
-constexpr uint32_t TEMP_SAMPLE_INTERVAL_MS = 10000;
-
-// ROM addresses of each sensor. Leave all zero to auto-assign at boot
-// (first sensor found = flow, second = room). The addresses found are
-// printed on boot: copy them here so the two probes can never swap.
-constexpr uint8_t FLOW_SENSOR_ADDR[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-constexpr uint8_t ROOM_SENSOR_ADDR[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+// Must be >= the conversion time (750 ms at 12 bit).
+constexpr uint32_t TEMP_SAMPLE_INTERVAL_MS = 1000;
 
 // Readings outside this window are treated as sensor errors.
 constexpr float TEMP_VALID_MIN_C = -20.0f;

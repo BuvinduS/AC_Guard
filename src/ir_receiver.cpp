@@ -20,9 +20,9 @@ AcIrState current;
 }  // namespace
 
 void begin() {
-  irrecv.setTolerance(config::IR_TOLERANCE_PCT);
   irrecv.enableIRIn();
-  LOG("[IR] listening on GPIO %d\n", config::IR_RECEIVE_PIN);
+  LOG("AC Guard listening for an IR signal on GPIO %d\n",
+      config::IR_RECEIVE_PIN);
 }
 
 bool poll() {
@@ -36,6 +36,8 @@ bool poll() {
       current.powerOn = decoded.power;
       current.setC = static_cast<uint8_t>(decoded.degrees + 0.5f);
       current.mode = static_cast<int8_t>(decoded.mode);
+      current.fan = static_cast<int8_t>(decoded.fanspeed);
+      current.protocol = static_cast<int16_t>(results.decode_type);
       current.lastFrameMs = millis();
       accepted = true;
 

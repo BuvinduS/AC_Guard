@@ -1,5 +1,5 @@
 #pragma once
-// Temperature module: two DS18B20 sensors (flow + room) on one 1-Wire bus.
+// Temperature module: two DS18B20 sensors (flow + room), one per GPIO.
 // Fully non-blocking: a conversion is started, then read back on a later
 // update() call once the conversion time has elapsed.
 

@@ -8,6 +8,8 @@ struct AcIrState {
   bool     powerOn = false;
   uint8_t  setC = 0;         // set temperature, whole degrees C
   int8_t   mode = -1;        // stdAc::opmode_t value, -1 = unknown
+  int8_t   fan = -1;         // stdAc::fanspeed_t value, -1 = unknown
+  int16_t  protocol = -1;    // decode_type_t of the last frame
   uint32_t lastFrameMs = 0;  // millis() of the last accepted frame
 };
 
