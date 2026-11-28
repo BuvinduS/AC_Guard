@@ -1,33 +1,22 @@
 #include <Arduino.h>
-#include "IRac.h"
-#include "IRrecv.h"
-#include "IRutils.h"
 
-#ifndef IR_RECEIVE_PIN
-#define IR_RECEIVE_PIN 4
-#endif
-
-// Initialize the IR receiver on GPIO 4, with buffer size of 1024, timeout of 50ms, and buffer save enabled.
-// See the library's IRrecvDumpV2 example for more details on the parameters.
-IRrecv irrecv(IR_RECEIVE_PIN, 1024, 50, true);
-decode_results results;
+#include "config.h"
+#include "ir_receiver.h"
+#include "temp_sensors.h"
 
 void setup() {
   Serial.begin(115200);
-  irrecv.enableIRIn();
-  Serial.printf("AC Guard listening for an IR signal on GPIO %d\n", IR_RECEIVE_PIN);
+  ir::begin();
+  temps::begin();
+  LOG("AC Guard started\n");
 }
 
+// Non-blocking: every module is polled, none of them waits.
 void loop() {
-  if (!irrecv.decode(&results)) return;
-
-  if (results.decode_type != UNKNOWN) {
-    stdAc::state_t state{};
-    if (IRAcUtils::decodeToState(&results, &state)) {
-      Serial.println(resultToHumanReadableBasic(&results));
-      Serial.println(IRAcUtils::resultAcToString(&results));
-    }
+  if (ir::poll()) {
+    const AcIrState& ac = ir::state();
+    LOG("[IR] power=%s set=%u C\n", ac.powerOn ? "on" : "off", ac.setC);
   }
 
-  irrecv.resume();
+  temps::update();
 }
