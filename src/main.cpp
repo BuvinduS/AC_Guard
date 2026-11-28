@@ -1,7 +1,9 @@
 #include <Arduino.h>
 
 #include "config.h"
+#include "fault_detector.h"
 #include "ir_receiver.h"
+#include "status_led.h"
 #include "temp_sensors.h"
 
 namespace {
@@ -11,7 +13,29 @@ void printTemp(const char* name, const TempReading& r) {
   else LOG("%s=--", name);
 }
 
-// One status line per temperature sample: temps + last decoded IR state.
+void printFault() {
+  const fault::Status s = fault::status();
+  LOG("  | ");
+  if (s == fault::Status::IDLE) {
+    LOG("check IDLE (%s)\n", fault::idleReason());
+    return;
+  }
+  const FlowRange* r = fault::range();
+  if (r) LOG("range %.1f-%.1f C | ", r->minC, r->maxC);
+  LOG("%s", fault::statusName());
+  const uint32_t left = fault::secondsRemaining();
+  if (left) {
+    LOG(" (%s in %lu:%02lu)",
+        s == fault::Status::SETTLING      ? "checking"
+        : s == fault::Status::OUT_PENDING ? "fault"
+                                          : "clear",
+        static_cast<unsigned long>(left / 60),
+        static_cast<unsigned long>(left % 60));
+  }
+  LOG("\n");
+}
+
+// One status line per temperature sample: temps, IR state, fault state.
 void printStatus() {
   LOG("[STATUS] ");
   printTemp("flow", temps::reading(temps::FLOW));
@@ -20,18 +44,20 @@ void printStatus() {
 
   const AcIrState& ac = ir::state();
   if (ac.valid) {
-    LOG("  | AC power=%s set=%u C (last IR %lus ago)\n",
+    LOG("  | AC power=%s set=%u C (last IR %lus ago)",
         ac.powerOn ? "ON" : "OFF", ac.setC,
         static_cast<unsigned long>((millis() - ac.lastFrameMs) / 1000));
   } else {
-    LOG("  | AC: no IR frame yet\n");
+    LOG("  | AC: no IR frame yet");
   }
+  printFault();
 }
 
 }  // namespace
 
 void setup() {
   Serial.begin(115200);
+  led::begin();
   ir::begin();
   temps::begin();
   LOG("AC Guard started\n");
@@ -41,5 +67,12 @@ void setup() {
 void loop() {
   ir::poll();  // prints each decoded frame, same output as main branch
 
-  if (temps::update()) printStatus();
+  if (temps::update()) {
+    fault::update(ir::state(), temps::reading(temps::FLOW),
+                  temps::reading(temps::ROOM));
+    led::setFault(fault::isFaulty());
+    printStatus();
+  }
+
+  led::update();
 }

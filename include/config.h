@@ -53,4 +53,26 @@ constexpr float TEMP_VALID_MAX_C = 70.0f;
 // A sensor is reported invalid after this many failed reads in a row.
 constexpr uint8_t TEMP_MAX_CONSECUTIVE_FAILS = 3;
 
+// ---------------------------------------------------------------------------
+// Fault detection (expected flow ranges per set temp: see fault_table.h)
+// The check only runs while the AC is ON in Cool or Dry mode.
+// Bench-test values: SETTLING 10 s, ENTER 5 s, CLEAR 5 s, ROOM_MARGIN -1.
+// ---------------------------------------------------------------------------
+// No evaluation for this long after power-on, a setpoint or a mode change.
+constexpr uint32_t FAULT_SETTLING_MS = 10UL * 60 * 1000;
+// Flow must be out of range continuously this long before flagging a fault.
+constexpr uint32_t FAULT_ENTER_MS = 3UL * 60 * 1000;
+// Flow must be back in range continuously this long before clearing it.
+constexpr uint32_t FAULT_CLEAR_MS = 2UL * 60 * 1000;
+// Only evaluate while room > set + margin (near the setpoint the compressor
+// throttles and the flow temp rises normally). Negative = guard disabled.
+constexpr float FAULT_ROOM_MARGIN_C = 1.0f;
+
+// ---------------------------------------------------------------------------
+// Status LED: onboard WS2812 RGB LED (GPIO 48 on DevKitC-1 v1.0, 38 on v1.1)
+// ---------------------------------------------------------------------------
+constexpr uint8_t  STATUS_LED_PIN = 48;
+constexpr uint8_t  STATUS_LED_BRIGHTNESS = 40;  // 0..255, red channel
+constexpr uint32_t FAULT_BLINK_PERIOD_MS = 1000;  // one blink per second
+
 }  // namespace config
