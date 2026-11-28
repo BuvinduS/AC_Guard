@@ -39,3 +39,32 @@ void loop() {
   irrecv.resume();
   Serial.println("Reached the end");
 }
+
+
+//claude
+// #include <Arduino.h>
+// #include <IRremoteESP8266.h>
+// #include <IRrecv.h>
+// #include <IRac.h>
+// #include <IRutils.h>
+
+// const uint16_t kRecvPin = 4;
+// IRrecv irrecv(kRecvPin, 1024, 50, true);
+// decode_results results;
+
+// void setup() {
+//   Serial.begin(115200);
+//   irrecv.enableIRIn();
+//   Serial.printf("AC Guard listening on GPIO %d\n", kRecvPin);
+// }
+
+// void loop() {
+//   if (irrecv.decode(&results)) {
+//     Serial.println(resultToHumanReadableBasic(&results));
+//     String ac = IRAcUtils::resultAcToString(&results);
+//     if (ac.length()) Serial.println(ac);
+//     Serial.println(resultToSourceCode(&results));
+//     Serial.println("-----");
+//     irrecv.resume();
+//   }
+// }
