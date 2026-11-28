@@ -24,6 +24,7 @@ void loop() {
   if (results.decode_type != UNKNOWN) {
     stdAc::state_t state{};
     if (IRAcUtils::decodeToState(&results, &state)) {
+      Serial.println(resultToHumanReadableBasic(&results));
       Serial.println(IRAcUtils::resultAcToString(&results));
     }
   }
