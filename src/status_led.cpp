@@ -11,27 +11,28 @@ bool fault = false;
 bool lit = false;
 uint32_t toggleMs = 0;
 
-// neopixelWrite drives the WS2812 through the RMT peripheral, so it does
-// not block interrupts (IR capture is unaffected).
-void write(bool on) {
-  if (on == lit) return;
+void write(bool on, bool isFault) {
   lit = on;
-  neopixelWrite(config::STATUS_LED_PIN, on ? config::STATUS_LED_BRIGHTNESS : 0,
-                0, 0);
+  digitalWrite(config::STATUS_LED_GREEN_PIN,
+               on && !isFault ? HIGH : LOW);
+  digitalWrite(config::STATUS_LED_RED_PIN,
+               on && isFault ? HIGH : LOW);
 }
 
 }  // namespace
 
 void begin() {
-  lit = true;  // force the first write
-  write(false);
+  pinMode(config::STATUS_LED_GREEN_PIN, OUTPUT);
+  pinMode(config::STATUS_LED_RED_PIN, OUTPUT);
+  lit = true;  // force both LEDs into their initial states
+  write(true, false);
 }
 
 void setFault(bool on) {
   if (on == fault) return;
   fault = on;
   toggleMs = millis();
-  write(on);  // start the blink with the LED on, or switch it off
+  write(true, on);  // start fault blinking red, or restore steady green
 }
 
 void update() {
@@ -39,7 +40,7 @@ void update() {
   const uint32_t now = millis();
   if (now - toggleMs >= config::FAULT_BLINK_PERIOD_MS / 2) {
     toggleMs = now;
-    write(!lit);
+    write(!lit, true);
   }
 }
 

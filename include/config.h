@@ -69,10 +69,10 @@ constexpr uint32_t FAULT_CLEAR_MS = 2UL * 60 * 1000;
 constexpr float FAULT_ROOM_MARGIN_C = 1.0f;
 
 // ---------------------------------------------------------------------------
-// Status LED: RED LED on GPIO 19, GREEN LED on GPIO 18
+// Status LED: RED LED on GPIO 18, GREEN LED on GPIO 19
 // ---------------------------------------------------------------------------
-constexpr uint8_t  STATUS_LED_PIN = 8;
-constexpr uint8_t  STATUS_LED_BRIGHTNESS = 40;  // 0..255, red channel
+constexpr uint8_t  STATUS_LED_GREEN_PIN = 19;
+constexpr uint8_t  STATUS_LED_RED_PIN = 18; 
 constexpr uint32_t FAULT_BLINK_PERIOD_MS = 1000;  // one blink per second
 
 }  // namespace config

@@ -70,9 +70,12 @@ void loop() {
   if (temps::update()) {
     fault::update(ir::state(), temps::reading(temps::FLOW),
                   temps::reading(temps::ROOM));
-    led::setFault(fault::isFaulty());
     printStatus();
   }
 
+  const AcIrState& ac = ir::state();
+  const bool sensorMissing = !temps::reading(temps::FLOW).valid ||
+                             !temps::reading(temps::ROOM).valid;
+  led::setFault(fault::isFaulty() || !ac.valid || sensorMissing);
   led::update();
 }

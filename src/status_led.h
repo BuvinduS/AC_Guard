@@ -1,5 +1,5 @@
 #pragma once
-// Status LED module: onboard WS2812 RGB LED, blinks red while faulty.
+// Green status LED stays on normally; red LED blinks while faulty.
 
 namespace led {
 
