@@ -54,15 +54,20 @@ constexpr float TEMP_VALID_MAX_C = 70.0f;
 constexpr uint8_t TEMP_MAX_CONSECUTIVE_FAILS = 3;
 
 // ---------------------------------------------------------------------------
-// Fault detection (expected flow ranges per set temp: see fault_table.h)
-// The check only runs while the AC is ON in Cool or Dry mode.
+// Fault detection: compare cooling difference (room - flow) and detect
+// unusually cold flow, while AC is ON in Cool or Dry mode.
 // Bench-test values: SETTLING 10 s, ENTER 5 s, CLEAR 5 s, ROOM_MARGIN -1.
 // ---------------------------------------------------------------------------
+// Minimum expected cooling: flow must be this much colder than the room.
+// Placeholder values; tune on the real unit.
+constexpr float FAULT_MIN_DELTA_C = 8.0f;
+// Flow colder than this may indicate an icing evaporator.
+constexpr float FAULT_FLOW_MIN_C = 4.0f;
 // No evaluation for this long after power-on, a setpoint or a mode change.
 constexpr uint32_t FAULT_SETTLING_MS = 10UL * 60 * 1000;
-// Flow must be out of range continuously this long before flagging a fault.
+// Cooling must be out of range continuously this long before flagging a fault.
 constexpr uint32_t FAULT_ENTER_MS = 3UL * 60 * 1000;
-// Flow must be back in range continuously this long before clearing it.
+// Cooling must be back in range continuously this long before clearing it.
 constexpr uint32_t FAULT_CLEAR_MS = 2UL * 60 * 1000;
 // Only evaluate while room > set + margin (near the setpoint the compressor
 // throttles and the flow temp rises normally). Negative = guard disabled.
