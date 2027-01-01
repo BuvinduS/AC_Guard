@@ -54,18 +54,28 @@ constexpr float TEMP_VALID_MAX_C = 70.0f;
 constexpr uint8_t TEMP_MAX_CONSECUTIVE_FAILS = 3;
 
 // ---------------------------------------------------------------------------
-// Fault detection (expected flow ranges per set temp: see fault_table.h)
-// The check only runs while the AC is ON in Cool or Dry mode.
+// Fault detection
+// The check only runs while the AC is ON in Cool or Dry mode and both sensors
+// are valid. A working AC cools the air passing through it by a roughly
+// fixed amount, so the outflow temperature follows the room temperature:
+// the check compares the difference (room - flow), not the absolute flow.
 // Bench-test values: SETTLING 10 s, ENTER 5 s, CLEAR 5 s, ROOM_MARGIN -1.
 // ---------------------------------------------------------------------------
+// Minimum expected cooling: flow must be at least this much colder than the
+// room. Typical at full load is 8..14 C. PLACEHOLDER: tune on the real unit.
+constexpr float FAULT_MIN_DELTA_C = 8.0f;
+// Flow colder than this points to an iced-up evaporator (low refrigerant,
+// blocked filter, fan fault). PLACEHOLDER: tune on the real unit.
+constexpr float FAULT_FLOW_MIN_C = 4.0f;
 // No evaluation for this long after power-on, a setpoint or a mode change.
 constexpr uint32_t FAULT_SETTLING_MS = 10UL * 60 * 1000;
 // Flow must be out of range continuously this long before flagging a fault.
 constexpr uint32_t FAULT_ENTER_MS = 3UL * 60 * 1000;
 // Flow must be back in range continuously this long before clearing it.
 constexpr uint32_t FAULT_CLEAR_MS = 2UL * 60 * 1000;
-// Only evaluate while room > set + margin (near the setpoint the compressor
-// throttles and the flow temp rises normally). Negative = guard disabled.
+// Only evaluate while room > set + margin: near the setpoint the compressor
+// throttles back and the cooling difference shrinks normally, which would
+// look like a fault. Negative = guard disabled.
 constexpr float FAULT_ROOM_MARGIN_C = 1.0f;
 
 // ---------------------------------------------------------------------------

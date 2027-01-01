@@ -3,15 +3,15 @@
 AC Guard is ESP32-S3 firmware that watches an air conditioner and flags a cooling
 fault. It learns the AC's settings by listening to the IR remote. It measures the
 outlet (flow) air and the room air with two DS18B20 probes. When the AC is cooling
-but the flow air stays outside the range expected for the set temperature, the
-onboard RGB LED blinks red.
+but the flow air is not enough colder than the room air, or is so cold that the
+evaporator may be icing up, the onboard RGB LED blinks red.
 
 This branch adds three things to the IR-decoding pipeline on `main`:
 
 - **Temperature sensing:** two DS18B20 sensors, read without blocking.
-- **Fault detection:** compares the flow temperature against a table of expected
-  ranges per set temperature. It waits for the AC to settle first and debounces
-  in both directions.
+- **Fault detection:** checks how much the AC cools the air passing through it
+  (room − flow). It waits for the AC to settle first and debounces in both
+  directions.
 - **Status LED:** the onboard WS2812 blinks red while a fault is active.
 
 The firmware is also split into small modules (`ir`, `temps`, `fault`, `led`),
@@ -40,7 +40,6 @@ swap a probe without changing any code.
 ```
 include/
   config.h          All pins, thresholds, timings and the LOG() debug macros
-  fault_table.h     Expected flow-temperature range for each set temperature
 src/
   main.cpp          setup()/loop(): wires the modules together, prints status
   ir_receiver.*     ir::    decodes AC remote frames into an AcIrState
@@ -93,38 +92,81 @@ loop():
 
 ### Fault detector (`fault::`)
 
-The check runs after every temperature sample and goes through these steps in order:
+#### Why it checks the difference, not the flow temperature alone
 
-1. **Applicable?** If any of the following holds, the status is `IDLE` and the
-   reason is kept in `idleReason()`:
-   - no IR frame has been received yet
-   - the AC is off
-   - the mode is not Cool or Dry
-   - the flow sensor is invalid
-   - the set temperature is not in `fault_table.h`
-2. **Settling.** After power-on, a setpoint change or a mode change, nothing is
-   evaluated for `FAULT_SETTLING_MS`. The status is `SETTLING`. A change of
-   settings also clears any active fault.
-3. **Room guard.** While the room is within `FAULT_ROOM_MARGIN_C` of the
-   setpoint (room ≤ set + margin), the compressor throttles back and the flow
-   air warms up normally. Evaluation pauses: the status is `SUSPENDED`, or stays
-   `FAULT` if a fault was already active. A negative margin turns this guard off.
-4. **Range check with debounce:**
-   - Flow out of range continuously for `FAULT_ENTER_MS` → `FAULT`. Until then the
-     status is `OUT_PENDING`.
-   - Flow back in range continuously for `FAULT_CLEAR_MS` → the fault clears.
+A working AC cools the air passing through it by a roughly fixed amount, about
+8–14 °C when the compressor runs at full power. The outflow temperature therefore
+follows the room temperature, whatever the set temperature is:
+
+| Room | Compressor | Cooling (room − flow) | Outflow |
+|---|---|---|---|
+| 32 °C, far above set | full power | ~13 °C | ~19 °C |
+| 26 °C, far above set | full power | ~13 °C | ~13 °C |
+| 25 °C, near a set of 24 °C | throttled back | ~6 °C | ~19 °C |
+
+A fixed flow range per set temperature would flag the first row as a fault on a
+hot day, even though the AC is working well. So the check looks at the cooling
+difference instead. A sample is **bad** when either:
+
+- `room − flow < FAULT_MIN_DELTA_C`: the AC is not cooling enough (low refrigerant,
+  compressor not running, dirty coil), or
+- `flow < FAULT_FLOW_MIN_C`: the air is so cold that the evaporator is probably
+  icing up (low refrigerant, blocked filter, indoor fan fault).
+
+Near the set temperature the compressor throttles back and the difference
+shrinks normally (row 3), so the check pauses there (see *room guard* below).
+
+#### State machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    IDLE --> Checking: AC on in Cool/Dry and both sensors valid
+    Checking --> IDLE: AC off, other mode, no IR or a sensor lost
+
+    state Checking {
+        [*] --> SETTLING
+        SETTLING --> OK: FAULT_SETTLING_MS over
+        OK --> OUT_PENDING: bad sample
+        OUT_PENDING --> OK: good sample
+        OUT_PENDING --> FAULT: bad for FAULT_ENTER_MS
+        FAULT --> OK: good for FAULT_CLEAR_MS
+        OK --> SUSPENDED: room ≤ set + margin
+        OUT_PENDING --> SUSPENDED: room ≤ set + margin
+        SUSPENDED --> OK: room > set + margin
+    }
+```
+
+The state is updated once per temperature sample, about every second. The
+diagram leaves out a few details:
+
+- **Leaving IDLE** always starts at `SETTLING`. A **setpoint or mode change**
+  while checking also goes back to `SETTLING` and clears any active fault.
+- **Going to IDLE** always clears the fault and the LED. `idleReason()` tells you
+  why: no IR frame yet, AC off, not in Cool/Dry mode, or a sensor is invalid.
+- **Leaving SETTLING or SUSPENDED**, the first sample is checked right away, so
+  the state goes straight to `OUT_PENDING` if that sample is bad.
+- **The room guard doesn't end a fault.** When the room drops to within
+  `FAULT_ROOM_MARGIN_C` of the set temperature while in `FAULT`, the state stays
+  `FAULT` and the LED keeps blinking. Only `FAULT_CLEAR_MS` of good samples, a
+  settings change, or going to IDLE clears it. A negative margin turns the room
+  guard off.
+- **Debouncing runs both ways.** The timer behind `FAULT_ENTER_MS` starts again
+  after every good sample, and the one behind `FAULT_CLEAR_MS` after every bad one.
 
 | Status | Meaning |
 |---|---|
 | `IDLE` | Check not applicable (see reason) |
 | `SETTLING` | Waiting after power-on, a setpoint change or a mode change |
 | `SUSPENDED` | Room is near the setpoint, so the check is paused |
-| `OK` | Flow is in range |
-| `OUT_PENDING` | Flow is out of range but not yet for long enough to flag |
+| `OK` | Cooling is in range |
+| `OUT_PENDING` | Cooling is out of range, but not yet for long enough to flag |
 | `FAULT` | Fault flagged, LED blinking |
 
 `secondsRemaining()` counts down to the next change during settling, during
-`OUT_PENDING`, and while a fault is clearing.
+`OUT_PENDING`, and while a fault is clearing. `problem()` says which condition
+failed ("not cooling enough" or "flow too cold (icing?)"), and `deltaC()`
+returns the last room − flow value.
 
 ### Status LED (`led::`)
 
@@ -148,6 +190,8 @@ Every setting is in [include/config.h](include/config.h), in the `config::` name
 | `TEMP_SAMPLE_INTERVAL_MS` | 1000 | Must be ≥ the conversion time |
 | `TEMP_VALID_MIN_C` / `TEMP_VALID_MAX_C` | −20 / 70 | Readings outside this are errors |
 | `TEMP_MAX_CONSECUTIVE_FAILS` | 3 | Failed reads in a row before a sensor counts as lost |
+| `FAULT_MIN_DELTA_C` | 8.0 | Least room − flow difference for a working AC (placeholder) |
+| `FAULT_FLOW_MIN_C` | 4.0 | Flow colder than this suggests icing (placeholder) |
 | `FAULT_SETTLING_MS` | 10 min | Time before the first evaluation after a change |
 | `FAULT_ENTER_MS` | 3 min | Time out of range before a fault is flagged |
 | `FAULT_CLEAR_MS` | 2 min | Time back in range before a fault clears |
@@ -157,15 +201,11 @@ Every setting is in [include/config.h](include/config.h), in the `config::` name
 **Bench testing:** so you don't have to wait minutes, use `FAULT_SETTLING_MS` = 10 s,
 `FAULT_ENTER_MS` = 5 s, `FAULT_CLEAR_MS` = 5 s and `FAULT_ROOM_MARGIN_C` = −1.
 
-### Fault table
-
-[include/fault_table.h](include/fault_table.h) has one row per set temperature
-(16–30 °C), each giving the acceptable minimum and maximum flow temperature.
-
-> ⚠️ **The values are placeholders.** They are roughly (set − 14) to (set − 6) °C,
-> with a 7 °C floor. Replace them with real data for the target unit. A set
-> temperature missing from the table is not checked, and the log warns about it
-> once.
+> ⚠️ **`FAULT_MIN_DELTA_C` and `FAULT_FLOW_MIN_C` are placeholders.** To tune them,
+> log the `[STATUS]` lines from the real unit while it is working normally with
+> the room well above the set temperature. Set `FAULT_MIN_DELTA_C` a few degrees
+> below the lowest `dT` you see. Check Dry mode separately, because its slower
+> fan can change the difference.
 
 ---
 
@@ -187,13 +227,13 @@ Libraries (PlatformIO fetches them): IRremoteESP8266 (from git),
 After every temperature sample the firmware prints one status line, for example:
 
 ```
-[STATUS] flow=11.25 C  room=26.50 C  | AC power=ON set=24 C (last IR 42s ago)  | range 10.0-18.0 C | OK
-[STATUS] flow=21.00 C  room=26.40 C  | AC power=ON set=24 C (last IR 300s ago)  | range 10.0-18.0 C | OUT OF RANGE (fault in 2:41)
+[STATUS] flow=13.25 C  room=26.50 C  | AC power=ON set=24 C (last IR 42s ago)  | dT=13.2 C (min 8.0) | OK
+[STATUS] flow=21.00 C  room=26.40 C  | AC power=ON set=24 C (last IR 300s ago)  | dT=5.4 C (min 8.0) | OUT OF RANGE: not cooling enough (fault in 2:41)
 [STATUS] flow=--  room=25.90 C  | AC: no IR frame yet  | check IDLE (no IR frame yet)
 ```
 
 Other messages are tagged `[TEMP]` (sensors found, lost, or several devices on
-one pin) and `[FAULT]` (fault raised or cleared, set temperature not in the table).
+one pin) and `[FAULT]` (fault raised or cleared).
 
 ---
 
@@ -221,7 +261,10 @@ The modules added on this branch (`temps`, `fault`, `led`) have no unit tests ye
   [.github/workflows/ci.yml](.github/workflows/ci.yml) runs `pio run -e esp32dev`,
   but [platformio.ini](platformio.ini) only defines `esp32-s3-devkitc-1`.
   Change the workflow to `-e esp32-s3-devkitc-1`.
-- The fault table holds placeholder values, which need replacing with the real data.
+- `FAULT_MIN_DELTA_C` and `FAULT_FLOW_MIN_C` are placeholders and need tuning on
+  the real unit (see [Configuration](#configuration)).
+- The room sensor is now required. If it fails, the check goes to IDLE instead
+  of carrying on with the flow sensor alone.
 - The fault thresholds are the production values (minutes), so bench tests need
   the shorter values listed above.
 - The `fault` state machine only depends on `millis()` and plain structs, so it

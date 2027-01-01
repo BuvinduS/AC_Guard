@@ -20,9 +20,9 @@ void printFault() {
     LOG("check IDLE (%s)\n", fault::idleReason());
     return;
   }
-  const FlowRange* r = fault::range();
-  if (r) LOG("range %.1f-%.1f C | ", r->minC, r->maxC);
+  LOG("dT=%.1f C (min %.1f) | ", fault::deltaC(), config::FAULT_MIN_DELTA_C);
   LOG("%s", fault::statusName());
+  if (*fault::problem()) LOG(": %s", fault::problem());
   const uint32_t left = fault::secondsRemaining();
   if (left) {
     LOG(" (%s in %lu:%02lu)",
