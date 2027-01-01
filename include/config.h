@@ -25,9 +25,9 @@
 namespace config {
 
 // ---------------------------------------------------------------------------
-// IR receiver (MD0259, OUT -> GPIO 4, powered at 3.3 V)
+// IR receiver (MD0259, OUT -> GPIO 6, powered at 3.3 V)
 // ---------------------------------------------------------------------------
-constexpr uint8_t  IR_RECEIVE_PIN   = 4;
+constexpr uint8_t  IR_RECEIVE_PIN   = 6;
 constexpr uint16_t IR_BUFFER_SIZE   = 1024;
 constexpr uint8_t  IR_TIMEOUT_MS    = 50;
 
@@ -36,8 +36,8 @@ constexpr uint8_t  IR_TIMEOUT_MS    = 50;
 // flow and which is room, so a probe can be replaced without reconfiguring).
 // Each data pin needs its own 4.7 kOhm pull-up to 3.3 V.
 // ---------------------------------------------------------------------------
-constexpr uint8_t FLOW_SENSOR_PIN = 5;
-constexpr uint8_t ROOM_SENSOR_PIN = 6;
+constexpr uint8_t FLOW_SENSOR_PIN = 4;
+constexpr uint8_t ROOM_SENSOR_PIN = 5;
 
 // 9..12 bits. 12 bit = 0.0625 C steps, 750 ms conversion; 11 bit = 375 ms.
 constexpr uint8_t TEMP_RESOLUTION_BITS = 12;
@@ -69,9 +69,9 @@ constexpr uint32_t FAULT_CLEAR_MS = 2UL * 60 * 1000;
 constexpr float FAULT_ROOM_MARGIN_C = 1.0f;
 
 // ---------------------------------------------------------------------------
-// Status LED: onboard WS2812 RGB LED (GPIO 48 on DevKitC-1 v1.0, 38 on v1.1)
+// Status LED: RED LED on GPIO 19, GREEN LED on GPIO 18
 // ---------------------------------------------------------------------------
-constexpr uint8_t  STATUS_LED_PIN = 48;
+constexpr uint8_t  STATUS_LED_PIN = 8;
 constexpr uint8_t  STATUS_LED_BRIGHTNESS = 40;  // 0..255, red channel
 constexpr uint32_t FAULT_BLINK_PERIOD_MS = 1000;  // one blink per second
 
